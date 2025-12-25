@@ -1,0 +1,6 @@
+---
+features:
+  - |
+    The MySQL datastore now supports database names according to the official
+    documentation: any UTF-8 characters from U+0001 to U+FFFF, except that
+    names must not be empty or end with whitespace.

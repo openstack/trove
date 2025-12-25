@@ -22,6 +22,10 @@ them for you.
 """
 
 
+def _identifier(value):
+    return "`%s`" % value.replace("`", "``")
+
+
 class Query(object):
 
     def __init__(self, columns=None, tables=None, where=None, order=None,
@@ -147,7 +151,7 @@ class Grant(object):
     def _database(self):
         if not self.database:
             return "*"
-        return "`%s`" % self.database
+        return _identifier(self.database)
 
     @property
     def _table(self):
@@ -165,7 +169,8 @@ class Grant(object):
 
     @property
     def _user_host(self):
-        return "`%s`@`%s`" % (self._user, self._host)
+        return "%s@%s" % (_identifier(self._user),
+                          _identifier(self._host))
 
     @property
     def _what(self):
@@ -269,7 +274,8 @@ class CreateDatabase(object):
         return "COLLATE = '%s'" % self.collate
 
     def __str__(self):
-        query = [("CREATE DATABASE IF NOT EXISTS `%s`" % self.database),
+        query = [("CREATE DATABASE IF NOT EXISTS %s" %
+                  _identifier(self.database)),
                  self._charset,
                  self._collate,
                  ]
@@ -286,7 +292,7 @@ class DropDatabase(object):
         return str(self)
 
     def __str__(self):
-        return "DROP DATABASE `%s`;" % self.database
+        return "DROP DATABASE %s;" % _identifier(self.database)
 
 
 class CreateUser(object):
@@ -321,7 +327,9 @@ class CreateUser(object):
         return ""
 
     def __str__(self):
-        query = ["CREATE USER :user@:host",
+        query = ["CREATE USER %s" %
+                 ("%s@%s" % (_identifier(self.user),
+                             _identifier(self._host))),
                  self._identity,
                  ]
         query = [q for q in query if q]
@@ -341,12 +349,12 @@ class RenameUser(object):
         return str(self)
 
     def __str__(self):
-        properties = {'old_name': self.user,
-                      'old_host': self.host,
-                      'new_name': self.new_user or self.user,
-                      'new_host': self.new_host or self.host}
-        return ("RENAME USER '%(old_name)s'@'%(old_host)s' TO "
-                "'%(new_name)s'@'%(new_host)s';" % properties)
+        properties = {'old_name': _identifier(self.user),
+                      'old_host': _identifier(self.host),
+                      'new_name': _identifier(self.new_user or self.user),
+                      'new_host': _identifier(self.new_host or self.host)}
+        return ("RENAME USER %(old_name)s@%(old_host)s TO "
+                "%(new_name)s@%(new_host)s;" % properties)
 
 
 class SetPassword(object):
@@ -362,21 +370,42 @@ class SetPassword(object):
         return str(self)
 
     def __str__(self):
-        return (f"ALTER USER '{self.user}'@'{self.host}' "
+        return (f"ALTER USER {_identifier(self.user)}@"
+                f"{_identifier(self.host)} "
                 f"IDENTIFIED BY '{self.new_password}';")
 
 
-class DropUser(object):
-
-    def __init__(self, user, host='%'):
+class AlterUserRequire(object):
+    def __init__(self, user, host, require='NONE'):
         self.user = user
-        self.host = host
+        self.host = host or '%'
+        self.require = require
 
     def __repr__(self):
         return str(self)
 
     def __str__(self):
-        return "DROP USER `%s`@`%s`;" % (self.user, self.host)
+        return (f"ALTER USER {_identifier(self.user)}@"
+                f"{_identifier(self.host)} "
+                f"REQUIRE {self.require};")
+
+
+class DropUser(object):
+
+    def __init__(self, user, host='%', if_exists=False):
+        self.user = user
+        self.host = host
+        self.if_exists = if_exists
+
+    def __repr__(self):
+        return str(self)
+
+    def __str__(self):
+        s = ""
+        if self.if_exists:
+            s = " IF EXISTS"
+        return "DROP USER%s %s@%s;" % (
+            s, _identifier(self.user), _identifier(self.host))
 
 
 class SetServerVariable(object):

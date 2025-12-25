@@ -18,6 +18,7 @@ import re
 
 from oslo_log import log as logging
 import sqlalchemy
+from sqlalchemy import bindparam
 from sqlalchemy import event
 from sqlalchemy import exc
 from sqlalchemy.sql.expression import text
@@ -219,10 +220,12 @@ class BaseMySqlAdmin(object, metaclass=abc.ABCMeta):
             q.columns = ['User', 'Host']
             q.tables = ['mysql.user']
             q.where = ["Host != 'localhost'",
-                       "User = '%s'" % username,
-                       "Host = '%s'" % hostname]
+                       "User = :username",
+                       "Host = :hostname"]
             q.order = ['User', 'Host']
-            t = text(str(q))
+            t = text(str(q)).bindparams(
+                bindparam("username", username),
+                bindparam("hostname", hostname))
             result = client.execute(t).fetchall()
             LOG.debug("Getting user information %s.", result)
             if len(result) != 1:
@@ -283,6 +286,7 @@ class BaseMySqlAdmin(object, metaclass=abc.ABCMeta):
             # the lost+found directory will show up in mysql as a database
             # which will create errors if you try to do any database ops
             # on it.  So we remove it here if it exists.
+            params = {}
             q = sql_query.Query()
             q.columns = [
                 'schema_name as name',
@@ -295,10 +299,10 @@ class BaseMySqlAdmin(object, metaclass=abc.ABCMeta):
             if limit:
                 q.limit = limit + 1
             if marker:
-                q.where.append("schema_name %s '%s'" %
-                               (INCLUDE_MARKER_OPERATORS[include_marker],
-                                marker))
-            t = text(str(q))
+                q.where.append("BINARY schema_name %s :marker" %
+                               INCLUDE_MARKER_OPERATORS[include_marker])
+                params["marker"] = marker
+            t = text(str(q)).bindparams(**params)
             database_names = client.execute(t)
             next_marker = None
             for count, database in enumerate(database_names):
@@ -336,7 +340,11 @@ class BaseMySqlAdmin(object, metaclass=abc.ABCMeta):
         LIMIT :limit;
         '''
         LOG.info("Listing Users")
-        ignored_user_names = "'%s'" % "', '".join(cfg.get_ignored_users())
+        params = {
+            f"username{i}": user
+            for i, user in enumerate(cfg.get_ignored_users(), 1)
+        }
+        ignored_user_names = ", ".join(f":{name}" for name in params)
         LOG.debug("The following user names are on ignore list and will "
                   "be omitted from the listing: %s", ignored_user_names)
         users = []
@@ -356,13 +364,13 @@ class BaseMySqlAdmin(object, metaclass=abc.ABCMeta):
                 "User NOT IN (" + ignored_user_names + ")"]
             oq.order = ['Marker']
             if marker:
-                oq.where.append("Marker %s '%s'" %
-                                (INCLUDE_MARKER_OPERATORS[include_marker],
-                                 marker))
+                oq.where.append("Marker %s :marker" %
+                                INCLUDE_MARKER_OPERATORS[include_marker])
+                params['marker'] = marker
             if limit:
                 oq.limit = limit + 1
             t = text(str(oq))
-            result = client.execute(t)
+            result = client.execute(t, **params)
             next_marker = None
             for count, row in enumerate(result):
                 if limit is not None and count >= limit:
@@ -442,16 +450,18 @@ class BaseMySqlAdmin(object, metaclass=abc.ABCMeta):
                     # skip invalid/reserved users
                     continue
 
-                # Build ALTER USER statement
                 if mode == ssl.MODE_BASIC:
-                    stmt = f"ALTER USER '{username}'@'{host}' REQUIRE NONE"
+                    require = 'NONE'
                 elif mode == ssl.MODE_ENFORCED:
-                    stmt = f"ALTER USER '{username}'@'{host}' REQUIRE SSL"
+                    require = 'SSL'
                 elif mode == ssl.MODE_MTLS:
-                    stmt = f"ALTER USER '{username}'@'{host}' REQUIRE X509"
+                    require = 'X509'
 
-                LOG.debug("Altering user access mode: %s", stmt)
-                client.execute(text(stmt))
+                r = sql_query.AlterUserRequire(
+                    username, host, require)
+                t = text(str(r))
+                LOG.debug("Altering user access mode: %s", t)
+                client.execute(t)
 
 
 class BaseMySqlApp(service.BaseDbApp):
@@ -855,8 +865,12 @@ class BaseMySqlApp(service.BaseDbApp):
                 client.execute(text('RESET SLAVE ALL'))
                 self.wait_for_slave_status('OFF', client, 180)
                 if not for_failover:
-                    client.execute(
-                        text('DROP USER IF EXISTS ' + replication_user))
+                    du = sql_query.DropUser(
+                        replication_user,
+                        if_exists=True)
+                    t = text(str(du))
+                    LOG.debug("delete_user_by_name: %s", t)
+                    client.execute(t)
         return {
             'replication_user': replication_user
         }
@@ -942,7 +956,7 @@ class BaseMySqlRootAccess(object):
             try:
                 cu = sql_query.CreateUser(user.name, host=user.host)
                 t = text(str(cu))
-                client.execute(t, **cu.keyArgs)
+                client.execute(t)
             except (exc.OperationalError, exc.InternalError) as err:
                 # Ignore, user is already created, just reset the password
                 # TODO(rnirmal): More fine grained error checking later on
