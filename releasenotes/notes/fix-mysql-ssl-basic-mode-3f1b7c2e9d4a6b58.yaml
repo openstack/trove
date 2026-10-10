@@ -1,0 +1,11 @@
+---
+fixes:
+  - |
+    MySQL instances with SSL enabled in ``basic`` mode accept plain
+    connections again. Enabling SSL set ``require_secure_transport``
+    to ``ON`` for every mode, so that once the database was restarted, as
+    enabling SSL requires, ``basic`` refused plain connections the way
+    ``enforced`` does. Now ``basic`` sets it to ``OFF``, and ``enforced``
+    and ``mtls`` set it to ``ON``. Instances that already have SSL enabled
+    in ``basic`` mode keep the old setting until SSL is enabled again, for
+    instance to rotate the certificate, and the database is restarted.
