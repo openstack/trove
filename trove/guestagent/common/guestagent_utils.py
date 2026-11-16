@@ -14,8 +14,10 @@
 #    under the License.
 
 from collections import abc
+import functools
 import json
 import os
+from oslo_log import log as logging
 import re
 
 from pyroute2 import IPRoute
@@ -28,6 +30,7 @@ from trove.common import pagination
 from trove.common import utils
 from trove.guestagent.common import operating_system
 
+LOG = logging.getLogger(__name__)
 CONF = cfg.CONF
 
 
@@ -212,3 +215,14 @@ def prevent_major_version_upgrade(cur_ver, new_ver):
             "Major version upgrade is not allowed: "
             "%s -> %s" % (cur_ver, new_ver)
         )
+
+
+def database_is_running(func):
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
+        if not self.status.is_installed:
+            LOG.info(f'Database service is not running yet, '
+                     f'skip {func.__name__}')
+            return
+        return func(self, *args, **kwargs)
+    return wrapper

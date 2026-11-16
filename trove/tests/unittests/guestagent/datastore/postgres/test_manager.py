@@ -27,9 +27,18 @@ class TestPostgresManager(trove_testtools.TestCase):
         manager.PostgresManager._docker_client = mock.MagicMock()
         self.patch_datastore_manager('postgresql')
         self.pg_manager = manager.PostgresManager()
+        self.pg_manager.status = mock.Mock(is_installed=True)
         m = mock.Mock()
         m.side_effect = lambda *a, **kw: m.call_count == 1
         self.first_call_true = m
+
+    def test_clean_wal_archives_before_prepare(self):
+        self.pg_manager.status.is_installed = False
+        self.pg_manager.app.get_config_param = mock.Mock()
+
+        self.pg_manager.clean_wal_archives(None)
+
+        self.pg_manager.app.get_config_param.assert_not_called()
 
     @mock.patch('trove.guestagent.common.operating_system.remove')
     @mock.patch('os.listdir')
