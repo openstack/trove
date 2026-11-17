@@ -18,12 +18,16 @@ from unittest.mock import Mock
 from unittest.mock import patch
 from unittest.mock import PropertyMock
 
+from novaclient import exceptions as nova_exceptions
+import oslo_messaging as messaging
+
 from trove.backup import models as backup_models
 from trove.common import cfg
 from trove.common import clients
 from trove.common import constants
 from trove.common import exception
 from trove.common import neutron
+from trove.common import timeutils
 from trove.datastore import models as datastore_models
 from trove.instance import models
 from trove.instance.models import DBInstance
@@ -200,6 +204,77 @@ class BaseInstanceTest(trove_testtools.TestCase):
             network_id='user-network')
         self.instance.neutron_client.show_port.assert_called_once_with(
             'user-port')
+
+
+class InstanceQueueCleanupTest(trove_testtools.TestCase):
+
+    def setUp(self):
+        super(InstanceQueueCleanupTest, self).setUp()
+        db_info = Mock(id='instance-id', compute_instance_id='server-id',
+                       datastore_version_id=None)
+        self.instance = models.BaseInstance(None, db_info, Mock(), None)
+        self.instance._guest = Mock()
+        self.instance._nova_client = Mock()
+        self.instance._neutron_client = Mock()
+        self.instance._neutron_client.list_ports.return_value = {'ports': []}
+        self.instance._neutron_client.list_security_groups.return_value = {
+            'security_groups': []}
+        self.instance._volume_client = Mock()
+        self.instance._volume_client.volumes.list.return_value = []
+        self.instance._server_group_loaded = True
+        self.instance.server_status_matches = Mock(return_value=False)
+        self.notification = Mock()
+        self.patch(models.notification, 'TroveInstanceDelete',
+                   self.notification)
+
+    def test_delete_queues_after_server_removal(self):
+        self.instance.nova_client.servers.get.side_effect = [
+            self.instance.server, nova_exceptions.NotFound(404)]
+
+        self.instance._delete_resources(timeutils.utcnow())
+
+        self.instance.guest.delete_queues.assert_called_once()
+
+    def test_delete_queues_when_server_already_missing(self):
+        self.instance.nova_client.servers.get.side_effect = (
+            nova_exceptions.NotFound(404))
+
+        self.instance._delete_resources(timeutils.utcnow())
+
+        self.instance.guest.delete_queues.assert_called_once()
+
+    def test_delete_queues_when_server_not_created(self):
+        self.instance.db_info.compute_instance_id = None
+
+        self.instance._delete_resources(timeutils.utcnow())
+
+        self.instance.guest.delete_queues.assert_called_once()
+
+    def test_keep_queues_when_server_removal_times_out(self):
+        with patch.object(models.utils, 'poll_until',
+                          side_effect=exception.PollTimeOut):
+            self.instance._delete_resources(timeutils.utcnow())
+
+        self.instance.guest.delete_queues.assert_not_called()
+
+    def test_keep_queues_when_nova_unavailable(self):
+        self.instance.nova_client.servers.get.side_effect = (
+            nova_exceptions.ClientException(503))
+
+        self.instance._delete_resources(timeutils.utcnow())
+
+        self.instance.guest.delete_queues.assert_not_called()
+
+    def test_continue_deletion_when_queue_cleanup_fails(self):
+        self.instance.nova_client.servers.get.side_effect = (
+            nova_exceptions.NotFound(404))
+        self.instance.guest.delete_queues.side_effect = (
+            messaging.MessageDeliveryFailure('RabbitMQ unavailable'))
+
+        self.instance._delete_resources(timeutils.utcnow())
+
+        self.instance.guest.delete_queues.assert_called_once()
+        self.notification.return_value.notify.assert_called_once()
 
 
 class CreateInstanceTest(trove_testtools.TestCase):

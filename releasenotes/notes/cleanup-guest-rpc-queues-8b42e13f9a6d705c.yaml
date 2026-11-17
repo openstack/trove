@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Fixes orphaned guest-agent RPC topic queues left behind after instance
+    deletion. Trove now attempts to delete these queues after confirming
+    that the Nova server no longer exists, or if no server was created.
+    Queues left behind by previously deleted instances require manual
+    cleanup.

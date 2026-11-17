@@ -19,6 +19,7 @@
 __all__ = [
     'init',
     'cleanup',
+    'delete_queues',
     'set_defaults',
     'add_extra_exmods',
     'clear_extra_exmods',
@@ -73,6 +74,18 @@ def cleanup():
     TRANSPORT.cleanup()
     NOTIFICATION_TRANSPORT.cleanup()
     TRANSPORT = NOTIFICATION_TRANSPORT = NOTIFIER = None
+
+
+def delete_queues(queue_names):
+    assert TRANSPORT is not None
+
+    with TRANSPORT._driver._get_connection(retry=0) as connection:
+        def delete():
+            for queue_name in queue_names:
+                connection.channel.queue_delete(queue=queue_name)
+
+        with connection._connection_lock:
+            connection.ensure(delete, retry=0)
 
 
 def set_defaults(control_exchange):
