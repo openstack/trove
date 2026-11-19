@@ -18,6 +18,7 @@ from oslo_log import log as logging
 from trove.common.auth import admin_context
 from trove.common import exception
 from trove.common.i18n import _
+from trove.common import utils
 from trove.common import wsgi
 from trove.extensions.mgmt.quota import views
 from trove.quota.models import Quota
@@ -35,8 +36,8 @@ class QuotaController(wsgi.Controller):
         Regular tenant can get his own resource quota.
         Admin user can get quota for any tenant.
         """
-        LOG.info("Indexing quota info for tenant '%(id)s'\n"
-                 "req : '%(req)s'\n\n", {"id": id, "req": req})
+        LOG.info("Indexing quota info for tenant '%s'.", id)
+        utils.log_request(LOG, req)
 
         context = req.environ[wsgi.CONTEXT_KEY]
         if id != tenant_id and not context.is_admin:
@@ -52,8 +53,8 @@ class QuotaController(wsgi.Controller):
 
     @admin_context
     def update(self, req, body, tenant_id, id):
-        LOG.info("Updating quota limits for tenant '%(id)s'\n"
-                 "req : '%(req)s'\n\n", {"id": id, "req": req})
+        LOG.info("Updating quota limits for tenant '%s'.", id)
+        utils.log_request(LOG, req)
 
         if not body:
             raise exception.BadRequest(_("Invalid request body."))

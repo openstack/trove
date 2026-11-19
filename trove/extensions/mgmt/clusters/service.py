@@ -21,6 +21,7 @@ import trove.common.apischema as apischema
 from trove.common.auth import admin_context
 from trove.common import exception
 from trove.common.i18n import _
+from trove.common import utils
 from trove.common import wsgi
 from trove.extensions.mgmt.clusters import models
 from trove.extensions.mgmt.clusters import views
@@ -41,7 +42,8 @@ class MgmtClusterController(ClusterController):
     def index(self, req, tenant_id):
         """Return a list of clusters."""
         LOG.debug("Showing a list of clusters for tenant '%s'.", tenant_id)
-        LOG.info("req : '%s'\n\n", req)
+        utils.log_request(LOG, req)
+
         context = req.environ[wsgi.CONTEXT_KEY]
         deleted = None
         deleted_q = req.GET.get('deleted', '').lower()
@@ -56,10 +58,9 @@ class MgmtClusterController(ClusterController):
     @admin_context
     def show(self, req, tenant_id, id):
         """Return a single cluster."""
-        LOG.info("Showing cluster for tenant '%(tenant_id)s'.\n"
-                 "req : '%(req)s'\n"
-                 "id : '%(id)s'", {
-                     "tenant_id": tenant_id, "req": req, "id": id})
+        LOG.info("Showing a cluster '%(id)s' for tenant '%(tenant_id)s'.",
+                 {"id": id, "tenant_id": tenant_id})
+        utils.log_request(LOG, req)
 
         context = req.environ[wsgi.CONTEXT_KEY]
         cluster = models.MgmtCluster.load(context, id)
@@ -72,7 +73,8 @@ class MgmtClusterController(ClusterController):
         LOG.debug("Committing an action against cluster %(cluster)s for "
                   "tenant '%(tenant)s'.", {'cluster': id,
                                            'tenant': tenant_id})
-        LOG.info("req : '%s'\n\n", req)
+        utils.log_request(LOG, req)
+
         if not body:
             raise exception.BadRequest(_("Invalid request body."))
         context = req.environ[wsgi.CONTEXT_KEY]
