@@ -31,7 +31,11 @@ class MySQLSchema(models.DatastoreSchema):
     # Defaults
     __charset__ = "utf8mb3"
     __collation__ = "utf8mb3_general_ci"
-    dbname = re.compile(r"^[A-Za-z0-9_-]+[\s\?\#\@]*[A-Za-z0-9_-]+$")
+    dbname = re.compile(
+        r'^[\u0001-\uFFFF]*'
+        # Ensure that the last char is not a space, TAB, LF, VT and CR
+        r'[\u0001-\u0008\u000E-\u001F\u0021-\uFFFF]\Z'
+    )
 
     # Complete list of acceptable values
     collation = mysql_settings.collation
@@ -52,12 +56,7 @@ class MySQLSchema(models.DatastoreSchema):
         return 64
 
     def _is_valid_schema_name(self, value):
-        # must match the dbname regex, and
-        # cannot contain a '\' character.
-        return not any([
-            not self.dbname.match(value),
-            ("%r" % value).find("\\") != -1
-        ])
+        return self.dbname.match(value) is not None
 
     @property
     def collate(self):
