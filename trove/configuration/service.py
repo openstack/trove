@@ -36,6 +36,16 @@ from trove.instance import models as instances_models
 CONF = cfg.CONF
 LOG = logging.getLogger(__name__)
 
+# Configuration parameters whose value is a shell command run by the
+# database service.
+COMMAND_PARAMETERS = frozenset([
+    'archive_command',
+    'archive_cleanup_command',
+    'recovery_end_command',
+    'restore_command',
+    'ssl_passphrase_command',
+])
+
 
 class ConfigurationsController(wsgi.Controller):
 
@@ -128,6 +138,7 @@ class ConfigurationsController(wsgi.Controller):
                                datastore_version=datastore_version.name):
             configItems = []
             if values:
+                self._authorize_command_parameters(context, values)
                 # validate that the values passed in are permitted by the
                 # operator.
                 ConfigurationsController._validate_configuration(
@@ -201,7 +212,7 @@ class ConfigurationsController(wsgi.Controller):
             context, request=req)
         with StartNotification(context, configuration_id=id,
                                name=group.name, description=group.description):
-            items = self._configuration_items_list(group,
+            items = self._configuration_items_list(context, group,
                                                    body['configuration'])
             deleted_at = timeutils.utcnow()
             models.Configuration.remove_all_items(context, group.id,
@@ -219,7 +230,7 @@ class ConfigurationsController(wsgi.Controller):
         context.notification = notification.DBaaSConfigurationEdit(
             context, request=req)
         with StartNotification(context, configuration_id=id):
-            items = self._configuration_items_list(group,
+            items = self._configuration_items_list(context, group,
                                                    body['configuration'])
             models.Configuration.save(group, items)
             self._refresh_on_all_instances(context, id)
@@ -256,11 +267,13 @@ class ConfigurationsController(wsgi.Controller):
             cluster = cluster_models.Cluster.load(context, dbcluster.id)
             cluster.configuration_attach(configuration_id)
 
-    def _configuration_items_list(self, group, configuration):
+    def _configuration_items_list(self, context, group, configuration):
         ds_version_id = group.datastore_version_id
         ds_version = ds_models.DatastoreVersion.load_by_uuid(ds_version_id)
         items = []
         if 'values' in configuration:
+            self._authorize_command_parameters(context,
+                                               configuration['values'])
             # validate that the values passed in are permitted by the operator.
             ConfigurationsController._validate_configuration(
                 configuration['values'],
@@ -274,6 +287,15 @@ class ConfigurationsController(wsgi.Controller):
                     configuration_value=v,
                     deleted=False))
         return items
+
+    @staticmethod
+    def _authorize_command_parameters(context, values):
+        """Parameters whose value is a shell command run by the database
+        give the same power as enabling root, so they need the same right.
+        """
+        if COMMAND_PARAMETERS.intersection(k.lower() for k in values):
+            policy.authorize_on_tenant(context,
+                                       'configuration:command_parameter')
 
     @staticmethod
     def _validate_configuration(values, datastore_version, config_rules):
@@ -314,6 +336,18 @@ class ConfigurationsController(wsgi.Controller):
                 output = {"key": k, "type": value_type}
                 msg = _("The value provided for the configuration "
                         "parameter %(key)s is not of type %(type)s.") % output
+                raise exception.UnprocessableEntity(message=msg)
+
+            # Values are written verbatim into the datastore configuration
+            # files on the guest, so a line break (or any other control
+            # character) would let the caller inject extra configuration
+            # lines. Reject them.
+            if isinstance(v, str) and any(
+                    ord(c) < 0x20 or ord(c) == 0x7f for c in v):
+                output = {"key": k}
+                msg = _("The value provided for the configuration "
+                        "parameter %(key)s must not contain control "
+                        "characters.") % output
                 raise exception.UnprocessableEntity(message=msg)
 
             # integer min/max checking

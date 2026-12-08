@@ -76,3 +76,8 @@ class TestStreamCodecs(trove_testtools.TestCase):
         deserialized_data['int'] = int(deserialized_data['int'])
         deserialized_data['float'] = float(deserialized_data['float'])
         self.assertEqual(data, deserialized_data)
+
+    def test_key_value_codec_rejects_line_breaks(self):
+        codec = stream_codecs.KeyValueCodec(value_quoting=True)
+        for value in ["x'\n(id)>/root/x #\nz='", "a\rb"]:
+            self.assertRaises(ValueError, codec.serialize, {'k': value})

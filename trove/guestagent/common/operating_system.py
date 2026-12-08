@@ -21,6 +21,7 @@ from pathlib import Path
 import pwd
 import re
 import stat
+import sys
 import tempfile
 
 from oslo_concurrency.processutils import UnknownArgumentError
@@ -204,7 +205,90 @@ def _write_file_as_root(path, data, open_flag, convert_func):
         fp.write(convert_func(data))
         fp.flush()
         fp.close()  # Release the resource before proceeding.
-        copy(fp.name, path, force=True, as_root=True)
+        # Never write through a symbolic link: the destination may be in a
+        # directory the database user can write to.
+        # An existing regular file is rewritten in place, which keeps its
+        # owner and mode; 'oflag=nofollow' makes this fail on a link.
+        try:
+            execute_shell_cmd('dd', [], 'if=%s' % fp.name, 'of=%s' % path,
+                              'oflag=nofollow', 'conv=nocreat',
+                              'status=none', as_root=True)
+            return
+        except exception.ProcessExecutionError:
+            pass
+        # A missing file or a link: '--remove-destination' unlinks the link
+        # and creates a new file with O_EXCL, so nothing is followed.
+        execute_shell_cmd('cp', [], '--remove-destination', fp.name, path,
+                          as_root=True)
+
+
+# Run as root by set_owner_mode_nofollow. Every path component is opened
+# with O_NOFOLLOW relative to its parent, and the owner and mode are changed
+# through the file descriptor, so a symbolic link swapped in at any point is
+# never followed.
+_OWNER_MODE_NOFOLLOW_SCRIPT = '''
+import errno, grp, os, pwd, stat, sys
+path, user, group, add_mode, create, is_dir = sys.argv[1:7]
+add_mode, create, is_dir = int(add_mode, 8), create == '1', is_dir == '1'
+parts = [p for p in path.split('/') if p]
+if not path.startswith('/') or not parts or '..' in parts:
+    sys.exit('invalid path: %s' % path)
+dfd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
+for part in parts[:-1]:
+    nfd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                  dir_fd=dfd)
+    os.close(dfd)
+    dfd = nfd
+name = parts[-1]
+flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+if is_dir:
+    flags |= os.O_DIRECTORY
+try:
+    fd = os.open(name, flags, dir_fd=dfd)
+except OSError as e:
+    if not create or e.errno not in (errno.ENOENT, errno.ELOOP):
+        raise
+    if e.errno == errno.ELOOP:
+        os.unlink(name, dir_fd=dfd)
+    fd = os.open(name, flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=dfd)
+st = os.fstat(fd)
+if not (stat.S_ISDIR if is_dir else stat.S_ISREG)(st.st_mode):
+    sys.exit('not a regular file or directory: %s' % path)
+uid = -1 if not user else (
+    int(user) if user.isdigit() else pwd.getpwnam(user).pw_uid)
+gid = -1 if not group else (
+    int(group) if group.isdigit() else grp.getgrnam(group).gr_gid)
+if uid != -1 or gid != -1:
+    os.fchown(fd, uid, gid)
+if add_mode:
+    os.fchmod(fd, stat.S_IMODE(os.fstat(fd).st_mode) | add_mode)
+'''
+
+
+def set_owner_mode_nofollow(path, user=None, group=None, add_mode=0,
+                            create=False, is_directory=False):
+    """As root, change the owner of 'path' and add mode bits to it,
+    without following a symbolic link anywhere in the path.
+
+    Use this instead of chown/chmod for paths in directories that the
+    database user can write to.
+
+    :param path:            Absolute path of the file or directory.
+    :param user:            New owner (name or uid), None to keep it.
+    :param group:           New group (name or gid), None to keep it.
+    :param add_mode:        Mode bits to add, e.g. 0o444.
+    :param create:          Create the file if it is missing, and replace a
+                            symbolic link at 'path' with a new empty file.
+    :param is_directory:    'path' must be a directory, else a regular file.
+    """
+    if not path:
+        raise exception.UnprocessableEntity(_("Missing path."))
+    utils.execute_with_timeout(
+        sys.executable, '-I', '-c', _OWNER_MODE_NOFOLLOW_SCRIPT,
+        path, '' if user is None else str(user),
+        '' if group is None else str(group), '%o' % add_mode,
+        '1' if create else '0', '1' if is_directory else '0',
+        run_as_root=True, root_helper='sudo')
 
 
 class FileMode(object):
