@@ -423,6 +423,20 @@ def req_to_text(req):
     return b'\r\n'.join(parts).decode(req.charset)
 
 
+def log_request(logger, req):
+    logger.info(
+        '%s %s X-Tenant-Name: %s X-Tenant-Id: %s X-User-Name: %s',
+        req.method, req.path, req.headers.get('X-Tenant-Name'),
+        req.headers.get('X-Tenant-Id'), req.headers.get('X-User-Name'))
+
+    if CONF.debug:
+        request = req.copy()
+        request.headers = strutils.mask_dict_password(dict(req.headers))
+        if 'Authorization' in request.headers:
+            request.headers['Authorization'] = '***'
+        logger.debug('req: %s', strutils.mask_password(req_to_text(request)))
+
+
 def validate_command(string):
     """
     Check if the string is legal for command

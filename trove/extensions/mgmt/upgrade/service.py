@@ -17,6 +17,7 @@ from oslo_log import log as logging
 
 import trove.common.apischema as apischema
 from trove.common.auth import admin_context
+from trove.common import utils
 from trove.common import wsgi
 from trove.extensions.mgmt.upgrade.models import UpgradeMessageSender
 
@@ -32,9 +33,8 @@ class UpgradeController(wsgi.Controller):
 
     @admin_context
     def create(self, req, body, tenant_id, instance_id):
-        LOG.info("Sending upgrade notifications\nreq : '%(req)s'\n"
-                 "Admin tenant_id: %(tenant_id)s",
-                 {"tenant_id": tenant_id, "req": req})
+        LOG.info("Sending upgrade notifications for tenant '%s'.", tenant_id)
+        utils.log_request(LOG, req)
 
         context = req.environ.get(wsgi.CONTEXT_KEY)
         upgrade = body['upgrade']

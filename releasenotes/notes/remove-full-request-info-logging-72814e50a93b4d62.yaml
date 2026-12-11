@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Replaced full HTTP request dumps at INFO level with the HTTP method,
+    request path, and X-Tenant-Name, X-Tenant-Id and X-User-Name headers.
+    Request details for the affected operations are available at DEBUG
+    level when debug is enabled, with authentication tokens and passwords
+    masked.

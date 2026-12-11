@@ -18,6 +18,7 @@ from oslo_log import log as logging
 from trove.common import cfg
 from trove.common import exception
 from trove.common.i18n import _
+from trove.common import utils
 from trove.common import wsgi
 from trove.extensions.common.service import DefaultRootController
 from trove.extensions.redis.models import RedisRoot
@@ -52,7 +53,8 @@ class RedisRootController(DefaultRootController):
                               slave_instances=None):
         LOG.info("Enabling authentication for instance '%s'.",
                  instance_id)
-        LOG.info("req : '%s'\n\n", req)
+        utils.log_request(LOG, req)
+
         context = req.environ[wsgi.CONTEXT_KEY]
 
         original_auth_password = self._get_original_auth_password(
@@ -85,7 +87,7 @@ class RedisRootController(DefaultRootController):
     def _instance_root_delete(self, req, instance_id, slave_instances=None):
         LOG.info("Disabling authentication for instance '%s'.",
                  instance_id)
-        LOG.info("req : '%s'\n\n", req)
+        utils.log_request(LOG, req)
         context = req.environ[wsgi.CONTEXT_KEY]
 
         is_root_enabled = RedisRoot.load(context, instance_id)

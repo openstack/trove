@@ -187,6 +187,49 @@ class TestUtils(trove_testtools.TestCase):
                     'X-Auth-Project-Id: \u6d4b\u8bd5')
         self.assertEqual(expected, utils.req_to_text(req))
 
+    def test_log_request_info(self):
+        self.patch_conf_property('debug', False)
+        req = webob.Request.blank(
+            '/instances?token=secret-query', method='POST',
+            headers={'X-Tenant-Name': 'demo', 'X-Tenant-Id': 'tenant-id',
+                     'X-User-Name': 'user', 'X-Auth-Token': 'secret-token'},
+            body=b'{"password": "secret-password"}')
+        logger = Mock()
+
+        utils.log_request(logger, req)
+
+        fmt, *args = logger.info.call_args.args
+        self.assertEqual(
+            'POST /instances X-Tenant-Name: demo X-Tenant-Id: tenant-id '
+            'X-User-Name: user', fmt % tuple(args))
+        logger.debug.assert_not_called()
+
+    def test_log_request_debug_masks_secrets(self):
+        self.patch_conf_property('debug', True)
+        req = webob.Request.blank(
+            '/instances?token=secret-query', method='POST',
+            headers={'X-Auth-Token': 'secret-auth',
+                     'X-Service-Token': 'secret-service',
+                     'Authorization': 'Bearer secret-bearer'},
+            body=b'{"name": "demo", "password": "secret-password"}')
+        headers = dict(req.headers)
+        logger = Mock()
+
+        utils.log_request(logger, req)
+
+        fmt, *args = logger.info.call_args.args
+        self.assertEqual(
+            'POST /instances X-Tenant-Name: None X-Tenant-Id: None '
+            'X-User-Name: None', fmt % tuple(args))
+        fmt, *args = logger.debug.call_args.args
+        message = fmt % tuple(args)
+        self.assertNotIn('secret-', message)
+        self.assertIn('POST /instances', message)
+        self.assertIn('"name": "demo"', message)
+        self.assertEqual(headers, dict(req.headers))
+        self.assertEqual(
+            b'{"name": "demo", "password": "secret-password"}', req.body)
+
     def test_validate_command(self):
         string1 = "hello_world"
         string2 = "hello world"

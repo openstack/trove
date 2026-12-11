@@ -25,6 +25,7 @@ from trove.common.i18n import _
 from trove.common import notification
 from trove.common.notification import StartNotification
 from trove.common import pagination
+from trove.common import utils
 from trove.common import wsgi
 from trove.extensions.common import models as common_models
 from trove.extensions.mgmt.instances import models
@@ -50,8 +51,9 @@ class MgmtInstanceController(InstanceController):
     @admin_context
     def index(self, req, tenant_id, detailed=False):
         """Return all instances."""
-        LOG.info("Indexing a database instance for tenant '%(tenant_id)s'\n"
-                 "req : '%(req)s'\n\n", {"tenant_id": tenant_id, "req": req})
+        LOG.info("Indexing a database instance for tenant '%s'.", tenant_id)
+        utils.log_request(LOG, req)
+
         context = req.environ[wsgi.CONTEXT_KEY]
         deleted = None
         deleted_q = req.GET.get('deleted', '').lower()
@@ -80,9 +82,10 @@ class MgmtInstanceController(InstanceController):
     def show(self, req, tenant_id, id):
         """Return a single instance."""
         LOG.info("Showing a database instance %(id)s for tenant "
-                 "'%(tenant_id)s'\n"
-                 "req : '%(req)s'\n\n", {
-                     "tenant_id": tenant_id, "req": req, "id": id})
+                 "'%(tenant_id)s'.",
+                 {"id": id, "tenant_id": tenant_id})
+        utils.log_request(LOG, req)
+
         context = req.environ[wsgi.CONTEXT_KEY]
         deleted_q = req.GET.get('deleted', '').lower()
         include_deleted = deleted_q == 'true'
@@ -99,10 +102,11 @@ class MgmtInstanceController(InstanceController):
 
     @admin_context
     def action(self, req, body, tenant_id, id):
-        LOG.info("Committing an ACTION against a database "
-                 "instance %(id)s for tenant '%(tenant_id)s'\n"
-                 "req : '%(req)s'\n\n", {
-                     "tenant_id": tenant_id, "req": req, "id": id})
+        LOG.info("Committing an action against a database instance %(id)s "
+                 "for tenant '%(tenant_id)s'.",
+                 {"id": id, "tenant_id": tenant_id})
+        utils.log_request(LOG, req)
+
         if not body:
             raise exception.BadRequest(_("Invalid request body."))
         context = req.environ[wsgi.CONTEXT_KEY]
@@ -180,10 +184,10 @@ class MgmtInstanceController(InstanceController):
         """Return the date and time root was enabled on an instance,
             if ever.
         """
-        LOG.info("Showing root history for a database "
-                 "instance %(id)s for tenant '%(tenant_id)s'\n"
-                 "req : '%(req)s'\n\n", {
-                     "tenant_id": tenant_id, "req": req, "id": id})
+        LOG.info("Showing root history for a database instance %(id)s "
+                 "for tenant '%(tenant_id)s'.",
+                 {"id": id, "tenant_id": tenant_id})
+        utils.log_request(LOG, req)
 
         context = req.environ[wsgi.CONTEXT_KEY]
         try:
@@ -201,10 +205,10 @@ class MgmtInstanceController(InstanceController):
     @admin_context
     def hwinfo(self, req, tenant_id, id):
         """Return a single instance hardware info."""
-        LOG.info("Showing hardware info for a database "
-                 "instance %(id)s for tenant '%(tenant_id)s'\n"
-                 "req : '%(req)s'\n\n", {
-                     "tenant_id": tenant_id, "req": req, "id": id})
+        LOG.info("Showing hardware info for a database instance %(id)s "
+                 "for tenant '%(tenant_id)s'.",
+                 {"id": id, "tenant_id": tenant_id})
+        utils.log_request(LOG, req)
 
         context = req.environ[wsgi.CONTEXT_KEY]
         instance = models.MgmtInstance.load(context=context, id=id)
@@ -215,10 +219,10 @@ class MgmtInstanceController(InstanceController):
     @admin_context
     def diagnostics(self, req, tenant_id, id):
         """Return instance diagnostics for a single instance."""
-        LOG.info("Showing diagnostic info for a database "
-                 "instance %(id)s for tenant '%(tenant_id)s'\n"
-                 "req : '%(req)s'\n\n", {
-                     "tenant_id": tenant_id, "req": req, "id": id})
+        LOG.info("Showing diagnostic info for a database instance %(id)s "
+                 "for tenant '%(tenant_id)s'.",
+                 {"id": id, "tenant_id": tenant_id})
+        utils.log_request(LOG, req)
 
         context = req.environ[wsgi.CONTEXT_KEY]
         instance = models.MgmtInstance.load(context=context, id=id)
@@ -229,10 +233,10 @@ class MgmtInstanceController(InstanceController):
     @admin_context
     def rpc_ping(self, req, tenant_id, id):
         """Checks if instance is reachable via rpc."""
-        LOG.info("Sending RPC PING for a database "
-                 "instance %(id)s for tenant '%(tenant_id)s'\n"
-                 "req : '%(req)s'\n\n", {
-                     "tenant_id": tenant_id, "req": req, "id": id})
+        LOG.info("Sending RPC PING for a database instance %(id)s "
+                 "for tenant '%(tenant_id)s'.",
+                 {"id": id, "tenant_id": tenant_id})
+        utils.log_request(LOG, req)
 
         context = req.environ[wsgi.CONTEXT_KEY]
         instance = models.MgmtInstance.load(context=context, id=id)
