@@ -373,6 +373,11 @@ class API(object):
                 server.stop()
                 server.wait()
 
+    def delete_queues(self):
+        """Delete the RPC topic queues belonging to the guest."""
+        topic = self._get_routing_key()
+        rpc.delete_queues([topic, "%s.%s" % (topic, self.id)])
+
     def pre_upgrade(self):
         """Prepare the guest for upgrade."""
         LOG.debug("Sending the call to prepare the guest for upgrade.")

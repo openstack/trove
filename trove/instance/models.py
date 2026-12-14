@@ -791,6 +791,7 @@ class BaseInstance(SimpleInstance):
         LOG.info("Starting to delete resources for instance %s", self.id)
 
         old_server = None
+        server_deleted = not self.server_id
         if self.server_id:
             # Stop db
             try:
@@ -806,6 +807,8 @@ class BaseInstance(SimpleInstance):
                     LOG.debug("Stopping datastore on instance %s before "
                               "deleting any resources.", self.id)
                     self.guest.stop_db()
+            except nova_exceptions.NotFound:
+                server_deleted = True
             except Exception as e:
                 LOG.warning("Failed to stop the database before attempting "
                             "to delete trove instance %s, error: %s", self.id,
@@ -877,10 +880,19 @@ class BaseInstance(SimpleInstance):
                          "instance %s", self.server_id, self.id)
                 utils.poll_until(server_is_finished, sleep_time=2,
                                  time_out=CONF.server_delete_time_out)
+                server_deleted = True
             except exception.PollTimeOut:
                 LOG.warning("Failed to delete instance %(instance_id)s: "
                             "Timeout deleting compute server %(vm_id)s",
                             {'instance_id': self.id, 'vm_id': self.server_id})
+
+        if server_deleted:
+            try:
+                LOG.info("Deleting RPC queues for instance %s", self.id)
+                self.guest.delete_queues()
+            except Exception as e:
+                LOG.warning("Failed to delete RPC queues for instance %s, "
+                            "error: %s", self.id, str(e))
 
         # Cinder volume.
         vols = self.volume_client.volumes.list(
