@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    PostgreSQL WAL archive cleanup now waits until database preparation has
+    completed, avoiding connection errors while the instance is being created.
