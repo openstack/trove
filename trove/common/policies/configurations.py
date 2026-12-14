@@ -16,6 +16,28 @@ from trove.common.policies.base import PATH_CONFIGS, PATH_CONFIG
 
 rules = [
     policy.DocumentedRuleDefault(
+        name='configuration:command_parameter',
+        # Command parameters run shell commands as the database service user
+        # in the database container, which is what enabling root gives.
+        check_str='rule:instance:extension:root:create',
+        description='Set a configuration parameter whose value is a shell '
+                    'command run by the database, such as the PostgreSQL '
+                    'archive_command.',
+        operations=[
+            {
+                'path': PATH_CONFIGS,
+                'method': 'POST'
+            },
+            {
+                'path': PATH_CONFIG,
+                'method': 'PUT'
+            },
+            {
+                'path': PATH_CONFIG,
+                'method': 'PATCH'
+            }
+        ]),
+    policy.DocumentedRuleDefault(
         name='configuration:create',
         check_str='rule:admin_or_owner',
         description='Create a configuration group.',

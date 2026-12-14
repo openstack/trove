@@ -27,6 +27,7 @@ from oslo_serialization import base64
 from oslo_serialization import jsonutils
 from oslo_utils import strutils
 
+from trove.common.i18n import _
 from trove.common import utils as trove_utils
 
 
@@ -472,6 +473,11 @@ class KeyValueCodec(StreamCodec):
         return result
 
     def serialize_value(self, value):
+        if isinstance(value, str) and ('\n' in value or '\r' in value):
+            # A line break would add lines of the caller's choosing to the
+            # serialized file.
+            raise ValueError(_("Value must not contain a line break: %r")
+                             % value)
         if isinstance(value, bool):
             if self._bool_case == self.BOOL_PYTHON:
                 value = str(value)

@@ -1,0 +1,24 @@
+---
+security:
+  - |
+    Fixed `bug 2178516 <https://bugs.launchpad.net/trove/+bug/2178516>`__.
+    A project member who could run commands as the database user in a
+    PostgreSQL container could make trove-guestagent publish any guest file
+    to the member's Swift container, and run commands as root on the guest,
+    through symbolic links planted in container-writable directories and
+    configuration values containing line breaks.
+
+    * The API rejects configuration values containing control characters,
+      and the guest agent refuses to serialize a value with a line break.
+    * The guest agent no longer follows symbolic links when it writes a file
+      as root, or when it creates, changes the mode of, or publishes a
+      guest log.
+    * ``/etc/postgresql`` is mounted read-only into the database container.
+upgrade:
+  - |
+    Setting a configuration parameter whose value is a shell command run by
+    the database, such as the PostgreSQL ``archive_command``, now needs the
+    new ``configuration:command_parameter`` policy. By default it follows
+    ``instance:extension:root:create``, because such a command gives the
+    same access as enabling root. Restricting root enablement therefore
+    also restricts these parameters.

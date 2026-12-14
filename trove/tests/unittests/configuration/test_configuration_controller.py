@@ -485,3 +485,30 @@ class TestConfigurationsParameterController(trove_testtools.TestCase):
         mock_load_conf_params.assert_called_once_with('datastore-version-id')
         param_1.delete.assert_called_once_with()
         param_2.delete.assert_called_once_with()
+
+    def test_validate_string_value_with_control_characters(self):
+        config_val1 = MagicMock()
+        config_val1.name = 'archive_command'
+        config_val1.data_type = 'string'
+        config_rules = [config_val1]
+
+        ConfigurationsController._validate_configuration(
+            {'archive_command': 'cp %p /tmp/%f'}, None, config_rules)
+
+        for value in ["x'\nz='", "x'\rz='", "a\x00b", "a\tb", "a\x7fb"]:
+            self.assertRaises(UnprocessableEntity,
+                              ConfigurationsController._validate_configuration,
+                              {'archive_command': value},
+                              None, config_rules)
+
+    @mock.patch('trove.configuration.service.policy.authorize_on_tenant')
+    def test_authorize_command_parameters(self, mock_authorize):
+        context = MagicMock()
+        ConfigurationsController._authorize_command_parameters(
+            context, {'max_connections': 10})
+        mock_authorize.assert_not_called()
+
+        ConfigurationsController._authorize_command_parameters(
+            context, {'Archive_Command': 'cp %p /tmp/%f'})
+        mock_authorize.assert_called_once_with(
+            context, 'configuration:command_parameter')

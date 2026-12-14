@@ -17,6 +17,7 @@ import hashlib
 import os
 from pathlib import Path
 from requests.exceptions import ConnectionError
+import stat
 
 from oslo_log import log as logging
 from swiftclient.client import ClientException
@@ -27,8 +28,8 @@ from trove.common import exception
 from trove.common.i18n import _
 from trove.common import stream_codecs
 from trove.common import timeutils
+from trove.common import utils
 from trove.guestagent.common import operating_system
-from trove.guestagent.common.operating_system import FileMode
 
 
 LOG = logging.getLogger(__name__)
@@ -111,9 +112,9 @@ class GuestLog(object):
                          LogStatus.Disabled, LogStatus.Enabled)
 
         # The directory should already exist - make sure we have access to it
-        log_dir = os.path.dirname(self._file)
-        operating_system.chmod(
-            log_dir, FileMode.ADD_GRP_RX_OTH_RX, as_root=True)
+        log_dir = os.path.dirname(os.path.abspath(self._file))
+        operating_system.set_owner_mode_nofollow(
+            log_dir, add_mode=0o055, is_directory=True)
 
     @property
     def context(self):
@@ -245,19 +246,65 @@ class GuestLog(object):
                   {'name': self._name, 'size': self._size,
                    'published': self._published_size})
 
+    def _is_regular_log_file(self):
+        """Return True if the log file is a regular file at its configured
+        path, with no symbolic link in the path.
+
+        Log files usually live in a directory the database user can write
+        to (for PostgreSQL, the data directory). trove-guestagent changes
+        the mode of the log file as root and uploads its content to Swift,
+        so it must never follow a link planted there.
+        """
+        path = os.path.abspath(self._file)
+        if os.path.realpath(path) != path:
+            return False
+        try:
+            return stat.S_ISREG(os.lstat(path).st_mode)
+        except FileNotFoundError:
+            return False
+        except PermissionError:
+            # We cannot even look at the file; ask root, without following
+            # links ('test -f' would follow them).
+            stdout, _err = utils.execute_with_timeout(
+                'sh', '-c', 'test ! -L "$1" && test -f "$1" && echo 1 '
+                '|| echo 0', 'sh', path, check_exit_code=False,
+                run_as_root=True, root_helper='sudo')
+            return bool(int(stdout))
+
+    def _open_log_file(self, mode='r'):
+        """Open the log file for reading without following symbolic links.
+        """
+        fd = os.open(self._file, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise RuntimeError(_(
+                    "Log file '%s' is not a regular file.") % self._file)
+            return os.fdopen(fd, mode)
+        except Exception:
+            os.close(fd)
+            raise
+
     def _update_details(self):
-        if operating_system.exists(self._file, as_root=True):
+        if (operating_system.exists(self._file, as_root=True) and
+                not self._is_regular_log_file()):
+            LOG.warning("Log file %s is not a regular file or is reached "
+                        "through a symbolic link, ignoring it.", self._file)
+            self._published_size = 0
+            self._size = 0
+        elif operating_system.exists(self._file, as_root=True):
             file_path = Path(self._file)
 
-            # Make sure guest agent can read the log file.
+            # Make sure guest agent can read the log file, without
+            # following a link swapped in after the check above.
             if not os.access(self._file, os.R_OK):
-                operating_system.chmod(self._file, FileMode.ADD_ALL_R,
-                                       as_root=True)
-                operating_system.chmod(str(file_path.parent),
-                                       FileMode.ADD_GRP_RX_OTH_RX,
-                                       as_root=True)
+                operating_system.set_owner_mode_nofollow(
+                    str(file_path.parent), add_mode=0o055,
+                    is_directory=True)
+                operating_system.set_owner_mode_nofollow(
+                    os.path.abspath(self._file), add_mode=0o444)
 
-            self._size = file_path.stat().st_size
+            with self._open_log_file() as log:
+                self._size = os.fstat(log.fileno()).st_size
             self._update_log_header_digest(self._file)
 
             if self.status != LogStatus.Disabled:
@@ -290,7 +337,7 @@ class GuestLog(object):
             return True
 
     def _update_log_header_digest(self, log_file):
-        with open(log_file, 'rb') as log:
+        with self._open_log_file('rb') as log:
             self._header_digest = hashlib.md5(
                 log.readline(), usedforsecurity=False).hexdigest()
 
@@ -303,12 +350,16 @@ class GuestLog(object):
                 LOG.debug("Log file rotation detected for '%s' - "
                           "discarding old log", self._name)
                 self._delete_log_components()
-            if operating_system.exists(self._file, as_root=True):
-                self._publish_to_container(self._file)
-            else:
+            if not operating_system.exists(self._file, as_root=True):
                 raise RuntimeError(_(
                     "Cannot publish log file '%s' as it does not exist.") %
                     self._file)
+            elif not self._is_regular_log_file():
+                raise RuntimeError(_(
+                    "Cannot publish log file '%s' as it is not a regular "
+                    "file.") % self._file)
+            else:
+                self._publish_to_container(self._file)
             return self.show()
         else:
             raise exception.LogAccessForbidden(
@@ -359,7 +410,7 @@ class GuestLog(object):
         self._refresh_details()
         self._put_meta_details()
         object_headers = self._get_headers()
-        with open(log_filename, 'r') as log:
+        with self._open_log_file() as log:
             LOG.debug("seeking to %s", self._published_size)
             log.seek(self._published_size)
             for chunk in _read_chunk(log):

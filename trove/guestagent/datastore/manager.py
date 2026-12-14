@@ -30,7 +30,6 @@ from trove.common.i18n import _
 from trove.common.notification import EndNotification
 from trove.guestagent.common import guestagent_utils
 from trove.guestagent.common import operating_system
-from trove.guestagent.common.operating_system import FileMode
 from trove.guestagent.datastore.ssl import SSLManager
 from trove.guestagent import dbaas
 from trove.guestagent import guest_log
@@ -689,13 +688,11 @@ class Manager(periodic_task.PeriodicTasks, SSLManager):
         """Make sure the log file exists and is accessible by owner.
         """
         group = group or owner
-        if not operating_system.exists(log_file, as_root=True):
-            operating_system.write_file(log_file, '', as_root=True)
-
-        operating_system.chown(log_file, user=owner, group=group,
-                               as_root=True)
-        operating_system.chmod(log_file, FileMode.ADD_USR_RW_GRP_RW_OTH_R,
-                               as_root=True)
+        # The log file is usually in a directory the database user can
+        # write to. Create it if needed, replace a symbolic link planted
+        # there, and set owner and mode without following any link.
+        operating_system.set_owner_mode_nofollow(
+            log_file, user=owner, group=group, add_mode=0o664, create=True)
 
         return log_file
 

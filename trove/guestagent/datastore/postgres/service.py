@@ -182,7 +182,10 @@ class PgSqlApp(service.BaseDbApp):
                 as_root=True)
 
         volumes = {
-            "/etc/postgresql": {"bind": "/etc/postgresql", "mode": "rw"},
+            # The configuration is managed by trove-guestagent as root; the
+            # database process (and SQL such as COPY ... TO PROGRAM) must
+            # not be able to modify it or plant symbolic links in it.
+            "/etc/postgresql": {"bind": "/etc/postgresql", "mode": "ro"},
             constants.POSTGRESQL_HOST_SOCKET_PATH:
                 {"bind": "/var/run/postgresql", "mode": "rw"},
             "/var/lib/postgresql": {"bind": "/var/lib/postgresql",
